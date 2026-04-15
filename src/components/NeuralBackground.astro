@@ -1,0 +1,128 @@
+---
+---
+
+<canvas id="neural-bg"></canvas>
+
+<style>
+	#neural-bg {
+		position: fixed;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		z-index: 0;
+		pointer-events: none;
+	}
+</style>
+
+<script>
+	const canvas = document.getElementById('neural-bg') as HTMLCanvasElement;
+	const ctx = canvas.getContext('2d')!;
+
+	const SCROLL = 0.65;       // px per frame
+	const MIN_SEG = 60;        // minimum horizontal distance between points
+	const MAX_SEG = 160;       // maximum horizontal distance between points
+
+	type Pt = { x: number; y: number };
+
+	const TRACK_DEFS = [
+		{ color: '#B0B0B0', baseY: 0.55, range: 0.05, opacity: 0.30, width: 1.5 },
+		{ color: '#B0B0B0', baseY: 0.67, range: 0.05, opacity: 0.26, width: 1.5 },
+		{ color: '#B0B0B0', baseY: 0.80, range: 0.04, opacity: 0.28, width: 1.5 },
+	];
+
+	type Track = typeof TRACK_DEFS[0] & { pts: Pt[] };
+
+	let W = 0;
+	let H = 0;
+	let tracks: Track[] = [];
+
+	function randY(baseY: number, range: number): number {
+		return (baseY + (Math.random() - 0.5) * 2 * range) * H;
+	}
+
+	function nextPt(track: Track): Pt {
+		const last = track.pts[track.pts.length - 1];
+		return {
+			x: last.x + MIN_SEG + Math.random() * (MAX_SEG - MIN_SEG),
+			y: randY(track.baseY, track.range),
+		};
+	}
+
+	function init() {
+		W = canvas.width = window.innerWidth;
+		H = canvas.height = window.innerHeight;
+
+		tracks = TRACK_DEFS.map((def) => {
+			const pts: Pt[] = [{ x: -MAX_SEG, y: randY(def.baseY, def.range) }];
+			while (pts[pts.length - 1].x < W + MAX_SEG) {
+				const last = pts[pts.length - 1];
+				pts.push({
+					x: last.x + MIN_SEG + Math.random() * (MAX_SEG - MIN_SEG),
+					y: randY(def.baseY, def.range),
+				});
+			}
+			return { ...def, pts };
+		});
+	}
+
+	function drawTrack(track: Track) {
+		const { pts, color, opacity, width } = track;
+		if (pts.length < 2) return;
+
+		ctx.beginPath();
+		ctx.moveTo(pts[0].x, pts[0].y);
+
+		for (let i = 1; i < pts.length; i++) {
+			ctx.lineTo(pts[i].x, pts[i].y); // straight diagonal to each peak/valley
+		}
+
+		// extend flush to right edge at same y
+		ctx.lineTo(W + 2, pts[pts.length - 1].y);
+
+		ctx.strokeStyle = color;
+		ctx.globalAlpha = opacity;
+		ctx.lineWidth = width;
+		ctx.lineJoin = 'round';
+		ctx.stroke();
+
+		// dots at each peak/valley (skip the off-screen anchor point)
+		for (let i = 1; i < pts.length; i++) {
+			const p = pts[i];
+			if (p.x < -2 || p.x > W + 2) continue;
+			ctx.beginPath();
+			ctx.arc(p.x, p.y, 2.5, 0, Math.PI * 2);
+			ctx.fillStyle = color;
+			ctx.globalAlpha = opacity * 1.6;
+			ctx.fill();
+		}
+
+		ctx.globalAlpha = 1;
+	}
+
+	function tick() {
+		ctx.clearRect(0, 0, W, H);
+
+		for (const track of tracks) {
+			// scroll all points left
+			for (const p of track.pts) p.x -= SCROLL;
+
+			// drop points that have fully scrolled off the left
+			while (track.pts.length > 1 && track.pts[1].x < -2) {
+				track.pts.shift();
+			}
+
+			// add new points off the right so the line never ends
+			while (track.pts[track.pts.length - 1].x < W + MAX_SEG) {
+				track.pts.push(nextPt(track));
+			}
+
+			drawTrack(track);
+		}
+
+		requestAnimationFrame(tick);
+	}
+
+	init();
+	window.addEventListener('resize', init);
+	requestAnimationFrame(tick);
+</script>
